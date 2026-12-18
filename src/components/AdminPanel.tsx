@@ -468,6 +468,87 @@ export function AdminPanel({ user, onNotify }: Props) {
               />
             </div>
 
+            {/* Google AdSense & Ad Banners Config */}
+            <div className="pt-3 border-t border-slate-100 space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                  Google AdSense &amp; Ads Manager
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={settingsForm.adsEnabled === 'true'}
+                    onChange={(e) =>
+                      setSettingsForm((s) => ({ ...s, adsEnabled: String(e.target.checked) }))
+                    }
+                    className="w-4 h-4 accent-emerald-600 rounded"
+                  />
+                  <span className="text-[11px] font-bold text-slate-700">Enable Ads</span>
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  AdSense Publisher Client ID (e.g. ca-pub-1234567890)
+                </label>
+                <input
+                  type="text"
+                  value={settingsForm.adsenseClientId || ''}
+                  onChange={(e) =>
+                    setSettingsForm((s) => ({ ...s, adsenseClientId: e.target.value }))
+                  }
+                  placeholder="ca-pub-XXXXXXXXXXXXXXXX"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Header Ad Slot HTML/Script
+                </label>
+                <textarea
+                  rows={2}
+                  value={settingsForm.headerAdCode || ''}
+                  onChange={(e) =>
+                    setSettingsForm((s) => ({ ...s, headerAdCode: e.target.value }))
+                  }
+                  placeholder="<ins class='adsbygoogle' ...></ins><script>(adsbygoogle = window.adsbygoogle || []).push({});</script>"
+                  className="w-full p-2.5 text-[11px] font-mono rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Sidebar / Engine Ad Slot HTML/Script
+                </label>
+                <textarea
+                  rows={2}
+                  value={settingsForm.sidebarAdCode || ''}
+                  onChange={(e) =>
+                    setSettingsForm((s) => ({ ...s, sidebarAdCode: e.target.value }))
+                  }
+                  placeholder="<ins class='adsbygoogle' ...></ins><script>(adsbygoogle = window.adsbygoogle || []).push({});</script>"
+                  className="w-full p-2.5 text-[11px] font-mono rounded-xl border border-slate-300"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Inspector / Output Ad Slot HTML/Script
+                </label>
+                <textarea
+                  rows={2}
+                  value={settingsForm.resultsAdCode || ''}
+                  onChange={(e) =>
+                    setSettingsForm((s) => ({ ...s, resultsAdCode: e.target.value }))
+                  }
+                  placeholder="<ins class='adsbygoogle' ...></ins><script>(adsbygoogle = window.adsbygoogle || []).push({});</script>"
+                  className="w-full p-2.5 text-[11px] font-mono rounded-xl border border-slate-300"
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
               disabled={savingSettings}

@@ -1066,6 +1066,22 @@ apiRouter.delete('/admin/users/:id', requireSuperAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+apiRouter.get('/ads/config', (_req, res) => {
+  const rows = db.prepare('SELECT key, value FROM saas_settings').all() as Array<{ key: string; value: string }>;
+  const settings: Record<string, string> = {};
+  for (const r of rows) settings[r.key] = r.value;
+
+  res.json({
+    adsEnabled: settings.adsEnabled === 'true',
+    adsenseClientId: settings.adsenseClientId || '',
+    adsenseScript: settings.adsenseScript || '',
+    headerAdCode: settings.headerAdCode || '',
+    sidebarAdCode: settings.sidebarAdCode || '',
+    resultsAdCode: settings.resultsAdCode || '',
+    humanizerAdCode: settings.humanizerAdCode || '',
+  });
+});
+
 apiRouter.patch('/admin/settings', requireSuperAdmin, (req, res) => {
   const allowedKeys = new Set([
     'brandName',
@@ -1075,6 +1091,13 @@ apiRouter.patch('/admin/settings', requireSuperAdmin, (req, res) => {
     'guestFreeEnabled',
     'sslCommerzReady',
     'openrouterApiKey',
+    'adsEnabled',
+    'adsenseClientId',
+    'adsenseScript',
+    'headerAdCode',
+    'sidebarAdCode',
+    'resultsAdCode',
+    'humanizerAdCode',
   ]);
   const updates = req.body || {};
   for (const [k, v] of Object.entries(updates)) {

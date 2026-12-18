@@ -23,6 +23,7 @@ import {
   FileCheck2,
 } from 'lucide-react';
 import { apiFetch } from '../api.ts';
+import { AdSlot } from './AdSlot.tsx';
 
 interface SentenceAnalysis {
   sentence: string;
@@ -236,6 +237,8 @@ export function WritingStudio({ onNotify }: Props) {
           </div>
         </div>
       </div>
+
+      <AdSlot slot="header" />
 
       {/* Main 2-Column Interface */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

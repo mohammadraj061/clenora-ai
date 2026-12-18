@@ -34,6 +34,7 @@ import type {
   UsageSummary,
 } from '../types.ts';
 import { MetadataInspectorModal } from './MetadataInspectorModal.tsx';
+import { AdSlot } from './AdSlot.tsx';
 
 interface Props {
   lang: Lang;
@@ -450,6 +451,8 @@ export function CleanerStudio({
               </div>
             </div>
           </div>
+
+          <AdSlot slot="header" />
 
           {/* Forensic Queue Section */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
