@@ -27,6 +27,7 @@ import type {
   CameraExifProfile,
   CleaningOptions,
   ClientJob,
+  MediaKind,
   OutputImageFormat,
   PlanDefinition,
   PlatformPreset,
@@ -119,8 +120,11 @@ export function CleanerStudio({
     outputFormat: 'original',
     cameraExifProfile: 'none',
     hashReset: true,
+    preserveTimestamps: false,
     quality: 93,
   });
+
+  const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video' | 'audio' | 'document'>('all');
 
   const [cleaningId, setCleaningId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -132,7 +136,7 @@ export function CleanerStudio({
     filename: string;
     downloadUrl: string;
     previewUrl?: string;
-    kind: 'image' | 'video' | 'zip';
+    kind: MediaKind | 'zip';
   } | null>(null);
 
   const inIframe = isEmbeddedIframe();
@@ -450,11 +454,29 @@ export function CleanerStudio({
           {/* Forensic Queue Section */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-sm font-bold text-slate-900">{t.queueTitle}</h2>
-                <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700">
-                  {jobs.length}
-                </span>
+              <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-slate-900">{t.queueTitle}</h2>
+                  <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700">
+                    {jobs.length}
+                  </span>
+                </div>
+
+                {/* Category Filter Tabs */}
+                <div className="inline-flex items-center bg-slate-200/70 p-0.5 rounded-lg text-[11px] font-bold">
+                  {(['all', 'image', 'video', 'audio', 'document'] as const).map((kf) => (
+                    <button
+                      key={kf}
+                      type="button"
+                      onClick={() => setKindFilter(kf)}
+                      className={`px-2.5 py-1 rounded-md capitalize transition cursor-pointer ${
+                        kindFilter === kf ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {kf === 'all' ? 'All' : `${kf}s`}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
@@ -502,7 +524,9 @@ export function CleanerStudio({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {jobs.map((job) => {
+                {jobs
+                  .filter((j) => kindFilter === 'all' || j.kind === kindFilter)
+                  .map((job) => {
                   const before = job.beforeReport;
                   const after = job.afterReport;
                   const isCleaned = job.status === 'cleaned' && Boolean(after);
@@ -890,6 +914,21 @@ export function CleanerStudio({
                 type="checkbox"
                 checked={options.hashReset}
                 onChange={(e) => setOptions((o) => ({ ...o, hashReset: e.target.checked }))}
+                className="w-4 h-4 accent-indigo-600 rounded"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span className="text-xs font-semibold text-slate-800">
+                  {lang === 'bn' ? 'সোর্স ফাইলের টাইমস্ট্যাম্প বজায় রাখুন' : 'Preserve Source File Timestamps'}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={options.preserveTimestamps}
+                onChange={(e) => setOptions((o) => ({ ...o, preserveTimestamps: e.target.checked }))}
                 className="w-4 h-4 accent-indigo-600 rounded"
               />
             </label>

@@ -195,24 +195,34 @@ export function MetadataInspectorModal({ job, onClose, onClean, cleaningId }: Pr
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
               <div className="text-xs font-medium text-slate-500 mb-1 flex items-center gap-1.5">
                 <Fingerprint className="w-3.5 h-3.5 text-indigo-600" />
-                SHA-256 File Fingerprint
+                Checksum Verification Hashes
               </div>
-              <div className="text-[11px] font-mono text-slate-600 break-all">
-                <span className="text-slate-400">Before: </span>
-                {before.sha256.slice(0, 26)}…
+              <div className="text-[10px] font-mono text-slate-600 space-y-0.5">
+                <div>
+                  <span className="text-slate-400 font-semibold">SHA-256: </span>
+                  {(before.checksums?.sha256 || before.sha256).slice(0, 22)}…
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold">SHA-512: </span>
+                  {(before.checksums?.sha512 || before.sha256).slice(0, 22)}…
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold">BLAKE2b: </span>
+                  {(before.checksums?.blake2b || before.sha256).slice(0, 22)}…
+                </div>
               </div>
               {after ? (
-                <div className="text-[11px] font-mono text-emerald-700 break-all mt-1">
-                  <span className="text-slate-400">After: </span>
-                  {after.sha256.slice(0, 26)}…
+                <div className="text-[10px] font-mono text-emerald-700 mt-1.5 border-t border-slate-200 pt-1">
+                  <span className="text-slate-400 font-semibold">Cleaned SHA-256: </span>
+                  {(after.checksums?.sha256 || after.sha256).slice(0, 22)}…
                   {hashChanged && (
-                    <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-sans font-semibold text-[10px]">
+                    <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-sans font-bold text-[9px]">
                       HASH RESET
                     </span>
                   )}
                 </div>
               ) : (
-                <div className="text-[11px] text-slate-400 mt-1">Pending sanitization</div>
+                <div className="text-[10px] text-slate-400 mt-1">Pending sanitization</div>
               )}
             </div>
           </div>

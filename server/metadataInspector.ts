@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import exifr from 'exifr';
-import type { InspectionReport, MediaKind, MetadataFinding, RiskLevel } from './types.ts';
+import type { ChecksumsReport, InspectionReport, MediaKind, MetadataFinding, RiskLevel } from './types.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -48,6 +48,31 @@ const VIDEO_EXTS = new Set([
   '.qt',
   '.ogv',
 ]);
+
+const AUDIO_EXTS = new Set([
+  '.mp3',
+  '.wav',
+  '.flac',
+  '.ogg',
+  '.aac',
+  '.m4a',
+  '.wma',
+  '.opus',
+  '.aiff',
+  '.aif',
+]);
+
+const DOCUMENT_EXTS = new Set([
+  '.pdf',
+  '.docx',
+  '.epub',
+  '.odt',
+  '.txt',
+  '.rtf',
+  '.pptx',
+  '.xlsx',
+]);
+
 const IMAGE_EXTS = new Set([
   '.jpg',
   '.jpeg',
@@ -61,46 +86,55 @@ const IMAGE_EXTS = new Set([
   '.heif',
 ]);
 
+export function computeChecksums(filePath: string): ChecksumsReport {
+  const buf = fs.readFileSync(filePath);
+  return {
+    sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+    sha512: crypto.createHash('sha512').update(buf).digest('hex'),
+    blake2b: crypto.createHash('blake2b512').update(buf).digest('hex'),
+  };
+}
+
 export function detectMediaKind(filePath: string, mimeHint?: string, originalName?: string): MediaKind {
   if (mimeHint?.startsWith('video/')) return 'video';
+  if (mimeHint?.startsWith('audio/')) return 'audio';
   if (mimeHint?.startsWith('image/')) return 'image';
+  if (mimeHint?.includes('pdf') || mimeHint?.includes('document') || mimeHint?.includes('epub')) return 'document';
 
   if (originalName) {
     const origExt = path.extname(originalName).toLowerCase();
     if (VIDEO_EXTS.has(origExt)) return 'video';
+    if (AUDIO_EXTS.has(origExt)) return 'audio';
+    if (DOCUMENT_EXTS.has(origExt)) return 'document';
     if (IMAGE_EXTS.has(origExt)) return 'image';
   }
 
   const ext = path.extname(filePath).toLowerCase();
   if (VIDEO_EXTS.has(ext)) return 'video';
+  if (AUDIO_EXTS.has(ext)) return 'audio';
+  if (DOCUMENT_EXTS.has(ext)) return 'document';
   if (IMAGE_EXTS.has(ext)) return 'image';
 
-  // Fallback magic bytes inspection
+  // Magic bytes inspection
   try {
     const fd = fs.openSync(filePath, 'r');
     const buf = Buffer.alloc(32);
     fs.readSync(fd, buf, 0, 32, 0);
     fs.closeSync(fd);
 
+    if (buf.subarray(0, 4).toString('ascii') === '%PDF') return 'document';
+    if (buf[0] === 0x50 && buf[1] === 0x4b) return 'document'; // ZIP/DOCX/EPUB/ODT
+
     const ftyp = buf.subarray(4, 8).toString('ascii');
     if (ftyp === 'ftyp') {
       const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
-      if (brand === 'avif' || brand === 'heic' || brand === 'heif' || brand === 'mif1') {
-        return 'image';
-      }
+      if (brand === 'avif' || brand === 'heic' || brand === 'heif' || brand === 'mif1') return 'image';
+      if (brand === 'M4A ' || brand === 'm4a ') return 'audio';
       return 'video';
     }
-    // WebM / MKV (EBML container)
-    if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
-      return 'video';
-    }
-    // AVI (RIFF ... AVI )
-    if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'AVI ') {
-      return 'video';
-    }
-    // MPEG / TS / FLV
-    if (buf[0] === 0x47 || buf.subarray(0, 3).toString('ascii') === 'FLV') {
-      return 'video';
+    if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video';
+    if (buf.subarray(0, 3).toString('ascii') === 'ID3' || buf.subarray(0, 4).toString('ascii') === 'fLaC' || buf.subarray(0, 4).toString('ascii') === 'OggS') {
+      return 'audio';
     }
   } catch {
     // ignore
@@ -109,14 +143,12 @@ export function detectMediaKind(filePath: string, mimeHint?: string, originalNam
   return 'image';
 }
 
-export async function computeSha256(filePath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256');
-    const stream = fs.createReadStream(filePath);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-    stream.on('error', reject);
-  });
+function computeRiskLevel(score: number): RiskLevel {
+  if (score === 0) return 'NONE';
+  if (score < 25) return 'LOW';
+  if (score < 55) return 'MEDIUM';
+  if (score < 80) return 'HIGH';
+  return 'CRITICAL';
 }
 
 function truncateValue(val: unknown, max = 260): string {
@@ -143,14 +175,6 @@ function detectToolsInText(text: string, foundTools: Set<string>): void {
       foundTools.add(sig.tool);
     }
   }
-}
-
-function computeRiskLevel(score: number): RiskLevel {
-  if (score === 0) return 'NONE';
-  if (score < 25) return 'LOW';
-  if (score < 55) return 'MEDIUM';
-  if (score < 80) return 'HIGH';
-  return 'CRITICAL';
 }
 
 function extractPngTextChunks(buf: Buffer): Array<{ type: string; key: string; value: string }> {
@@ -193,7 +217,6 @@ function scanBinaryForProvenance(buf: Buffer): {
   const ascii = buf.toString('latin1');
   const c2paDetails: string[] = [];
 
-  // Look for C2PA / JUMBF boxes (c2pa, jumb, c2ma, c2cl, urn:c2pa)
   const hasJumb = buf.includes(Buffer.from('jumb', 'ascii'));
   const hasC2paBox = buf.includes(Buffer.from('c2pa', 'ascii'));
   const hasCai = /contentauthenticity|c2pa\.actions|c2pa\.assertions|urn:c2pa|c2pa\.trainedAlgorithmicMedia/i.test(ascii);
@@ -232,7 +255,7 @@ function scanBinaryForProvenance(buf: Buffer): {
 
 async function inspectImage(filePath: string, mimeHint?: string): Promise<InspectionReport> {
   const stat = fs.statSync(filePath);
-  const sha256 = await computeSha256(filePath);
+  const checksums = computeChecksums(filePath);
   const ext = path.extname(filePath).toLowerCase() || '.jpg';
 
   const findings: MetadataFinding[] = [];
@@ -255,7 +278,6 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
     // Non-fatal
   }
 
-  // Read up to 4MB for binary forensic scan (headers & trailers where metadata lives)
   const fileBuf = fs.readFileSync(filePath);
   const binScan = scanBinaryForProvenance(fileBuf);
 
@@ -294,22 +316,15 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
     rawTags['IPTC:DigitalSourceType'] = val;
   }
 
-  // Inspect XMP XML packets
   for (const xmp of binScan.xmpPackets) {
     detectToolsInText(xmp, detectedTools);
     const creatorMatch = xmp.match(/CreatorTool[=>"']+\s*([^<"']+)/i);
     const creditMatch = xmp.match(/credit[=>"']+\s*([^<"']+)/i);
     const descMatch = xmp.match(/description[^>]*>[\s\S]*?<rdf:li[^>]*>([^<]+)<\/rdf:li>/i);
 
-    if (creatorMatch?.[1]) {
-      rawTags['XMP:CreatorTool'] = truncateValue(creatorMatch[1]);
-    }
-    if (creditMatch?.[1]) {
-      rawTags['XMP:Credit'] = truncateValue(creditMatch[1]);
-    }
-    if (descMatch?.[1]) {
-      rawTags['XMP:Description'] = truncateValue(descMatch[1]);
-    }
+    if (creatorMatch?.[1]) rawTags['XMP:CreatorTool'] = truncateValue(creatorMatch[1]);
+    if (creditMatch?.[1]) rawTags['XMP:Credit'] = truncateValue(creditMatch[1]);
+    if (descMatch?.[1]) rawTags['XMP:Description'] = truncateValue(descMatch[1]);
 
     const aiHit = AI_TOOL_SIGNATURES.some((s) => s.pattern.test(xmp));
     if (aiHit) {
@@ -327,7 +342,6 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
     }
   }
 
-  // Inspect PNG text chunks (Stable Diffusion, ComfyUI, Automatic1111)
   const pngChunks = extractPngTextChunks(fileBuf);
   if (pngChunks.length > 0) {
     hasPNGChunks = true;
@@ -350,7 +364,6 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
     }
   }
 
-  // Parse EXIF / IPTC / XMP via exifr
   try {
     const parsed = await exifr.parse(fileBuf, {
       tiff: true,
@@ -363,24 +376,20 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
     });
 
     if (parsed && typeof parsed === 'object') {
-      const entries = Object.entries(parsed);
-      for (const [key, val] of entries) {
+      for (const [key, val] of Object.entries(parsed)) {
         if (val === undefined || val === null) continue;
         if (Buffer.isBuffer(val) || val instanceof Uint8Array) continue;
         const strVal = truncateValue(val);
         if (!strVal) continue;
         rawTags[`EXIF:${key}`] = strVal;
 
-        if (/latitude|longitude|gps/i.test(key)) {
-          hasGPS = true;
-        }
+        if (/latitude|longitude|gps/i.test(key)) hasGPS = true;
         if (/make|model|software|datetime|lens|artist|copyright|hostcomputer|creatortool|usercomment|imagedescription/i.test(key)) {
           hasEXIF = true;
         }
 
         const combined = `${key} ${strVal}`;
-        const matchesAI = AI_TOOL_SIGNATURES.some((s) => s.pattern.test(combined));
-        if (matchesAI) {
+        if (AI_TOOL_SIGNATURES.some((s) => s.pattern.test(combined))) {
           detectToolsInText(combined, detectedTools);
           if (/digitalsourcetype/i.test(key)) {
             hasIPTCAI = true;
@@ -427,10 +436,9 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
       }
     }
   } catch {
-    // Some WebP/PNG/corrupt EXIF segments may throw in exifr; binary scan already covered provenance
+    // Non-fatal
   }
 
-  // Deduplicate findings by key+category
   const uniqueFindings: MetadataFinding[] = [];
   const seen = new Set<string>();
   for (const f of findings) {
@@ -441,7 +449,6 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
     }
   }
 
-  // Calculate Risk Score (0-100)
   let riskScore = 0;
   if (hasC2PA) riskScore += 45;
   if (hasIPTCAI) riskScore += 40;
@@ -464,7 +471,8 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
     mimeType,
     extension: ext,
     fileSize: stat.size,
-    sha256,
+    checksums,
+    sha256: checksums.sha256,
     width,
     height,
     hasC2PA,
@@ -484,7 +492,7 @@ async function inspectImage(filePath: string, mimeHint?: string): Promise<Inspec
 
 async function inspectVideo(filePath: string, mimeHint?: string): Promise<InspectionReport> {
   const stat = fs.statSync(filePath);
-  const sha256 = await computeSha256(filePath);
+  const checksums = computeChecksums(filePath);
   const ext = path.extname(filePath).toLowerCase() || '.mp4';
 
   const findings: MetadataFinding[] = [];
@@ -503,7 +511,6 @@ async function inspectVideo(filePath: string, mimeHint?: string): Promise<Inspec
   let hasEXIF = false;
   let hasGPS = false;
 
-  // 1. Run ffprobe for container, streams, chapters, and tags
   try {
     const { stdout } = await execFileAsync('ffprobe', [
       '-v',
@@ -538,8 +545,7 @@ async function inspectVideo(filePath: string, mimeHint?: string): Promise<Inspec
         });
       }
 
-      const isAI = AI_TOOL_SIGNATURES.some((s) => s.pattern.test(combined));
-      if (isAI) {
+      if (AI_TOOL_SIGNATURES.some((s) => s.pattern.test(combined))) {
         detectToolsInText(combined, detectedTools);
         if (/c2pa/i.test(combined)) hasC2PA = true;
         if (/trainedalgorithmicmedia|algorithmicmedia/i.test(combined)) hasIPTCAI = true;
@@ -576,28 +582,12 @@ async function inspectVideo(filePath: string, mimeHint?: string): Promise<Inspec
         height = Number(st.height) || undefined;
       } else if (ctype === 'audio' && !audioCodec) {
         audioCodec = String(st.codec_name || '');
-      } else if (ctype === 'data' || ctype === 'subtitle') {
-        rawTags[`Stream:${st.index}:${ctype}`] = String(st.codec_tag_string || st.codec_name || ctype);
-        findings.push({
-          category: 'VIDEO_ATOM',
-          severity: 'medium',
-          label: `Embedded ${ctype.toUpperCase()} Track (Stream #${st.index})`,
-          key: `stream.${st.index}`,
-          value: String(st.codec_tag_string || st.codec_name || 'Auxiliary data track'),
-          facebookImpact: 'Auxiliary MP4/MOV data tracks often carry C2PA manifests or timecodes.',
-        });
       }
 
       const stTags = (st.tags as Record<string, string>) || {};
       for (const [k, v] of Object.entries(stTags)) {
         const val = truncateValue(v);
         if (!val) continue;
-        // Skip neutral standard defaults after cleaning
-        if ((k === 'language' && val === 'und') || (k === 'handler_name' && /^(VideoHandler|SoundHandler)$/.test(val))) {
-          continue;
-        }
-        if (k === 'vendor_id' && val === '[0][0][0][0]') continue;
-
         rawTags[`Stream${st.index}:${k}`] = val;
         if (AI_TOOL_SIGNATURES.some((s) => s.pattern.test(`${k} ${val}`))) {
           detectToolsInText(`${k} ${val}`, detectedTools);
@@ -613,86 +603,10 @@ async function inspectVideo(filePath: string, mimeHint?: string): Promise<Inspec
         }
       }
     }
-
-    const chapters: unknown[] = probe.chapters || [];
-    if (chapters.length > 0) {
-      rawTags['Container:Chapters'] = `${chapters.length} chapter markers`;
-      findings.push({
-        category: 'CONTAINER',
-        severity: 'low',
-        label: 'Embedded Chapter Markers',
-        key: 'format.chapters',
-        value: `${chapters.length} chapter entries`,
-        facebookImpact: 'Carries timeline metadata from video editors.',
-      });
-    }
   } catch {
     // Non-fatal
   }
 
-  // 2. Binary scan of head (512KB) and tail (512KB) of video for C2PA/JUMBF/XMP UUID boxes
-  try {
-    const chunkSize = Math.min(stat.size, 512 * 1024);
-    const fd = fs.openSync(filePath, 'r');
-    const headBuf = Buffer.alloc(chunkSize);
-    fs.readSync(fd, headBuf, 0, chunkSize, 0);
-
-    let tailBuf = Buffer.alloc(0);
-    if (stat.size > chunkSize) {
-      const tailLen = Math.min(stat.size - chunkSize, 512 * 1024);
-      tailBuf = Buffer.alloc(tailLen);
-      fs.readSync(fd, tailBuf, 0, tailLen, stat.size - tailLen);
-    }
-    fs.closeSync(fd);
-
-    const combinedBuf = Buffer.concat([headBuf, tailBuf]);
-    const binScan = scanBinaryForProvenance(combinedBuf);
-
-    if (binScan.hasC2PA) {
-      hasC2PA = true;
-      detectedTools.add('C2PA Content Credentials');
-      findings.push({
-        category: 'C2PA',
-        severity: 'critical',
-        label: 'Video C2PA / JUMBF Provenance Box',
-        key: 'mp4.uuid.c2pa',
-        value: binScan.c2paDetails.join(' · '),
-        facebookImpact: 'Direct MP4 C2PA manifest detected by Meta & TikTok AI labeling.',
-      });
-      rawTags['Container:C2PA_Box'] = binScan.c2paDetails.join(', ');
-    }
-
-    if (binScan.iptcDigitalSourceTypes.length > 0) {
-      hasIPTCAI = true;
-      detectedTools.add('IPTC AI Provenance');
-      findings.push({
-        category: 'IPTC_AI',
-        severity: 'critical',
-        label: 'Video IPTC DigitalSourceType Marker',
-        key: 'video.xmp.DigitalSourceType',
-        value: binScan.iptcDigitalSourceTypes.join(', '),
-        facebookImpact: 'Declares algorithmic/AI-generated video origin.',
-      });
-    }
-
-    if (binScan.xmpPackets.length > 0) {
-      hasXMPAI = true;
-      for (const p of binScan.xmpPackets) detectToolsInText(p, detectedTools);
-      findings.push({
-        category: 'XMP_AI',
-        severity: 'high',
-        label: 'Embedded Video XMP Metadata Box',
-        key: 'mp4.uuid.xmp',
-        value: `${binScan.xmpPackets[0].length} bytes XMP XML packet`,
-        facebookImpact: 'Carries Adobe/Runway/AI creation history inside MP4 UUID box.',
-      });
-      rawTags['Container:XMP_Packet'] = `${binScan.xmpPackets[0].length} bytes`;
-    }
-  } catch {
-    // Non-fatal
-  }
-
-  // Deduplicate findings
   const uniqueFindings: MetadataFinding[] = [];
   const seen = new Set<string>();
   for (const f of findings) {
@@ -726,7 +640,8 @@ async function inspectVideo(filePath: string, mimeHint?: string): Promise<Inspec
     mimeType,
     extension: ext,
     fileSize: stat.size,
-    sha256,
+    checksums,
+    sha256: checksums.sha256,
     width,
     height,
     durationSec,
@@ -747,10 +662,207 @@ async function inspectVideo(filePath: string, mimeHint?: string): Promise<Inspec
   };
 }
 
+async function inspectAudio(filePath: string, mimeHint?: string): Promise<InspectionReport> {
+  const stat = fs.statSync(filePath);
+  const checksums = computeChecksums(filePath);
+  const ext = path.extname(filePath).toLowerCase() || '.mp3';
+
+  const findings: MetadataFinding[] = [];
+  const rawTags: Record<string, string> = {};
+  const detectedTools = new Set<string>();
+
+  let durationSec: number | undefined;
+  let audioCodec: string | undefined;
+  let sampleRate: number | undefined;
+  let channels: number | undefined;
+
+  let hasXMPAI = false;
+  let hasEXIF = false;
+
+  try {
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v',
+      'quiet',
+      '-print_format',
+      'json',
+      '-show_format',
+      '-show_streams',
+      filePath,
+    ]);
+    const probe = JSON.parse(stdout);
+    const fmt = probe.format || {};
+    if (fmt.duration) durationSec = Math.round(Number(fmt.duration) * 10) / 10;
+
+    const formatTags: Record<string, string> = fmt.tags || {};
+    for (const [k, v] of Object.entries(formatTags)) {
+      const val = truncateValue(v);
+      if (!val) continue;
+      rawTags[`AudioTag:${k}`] = val;
+
+      const combined = `${k} ${val}`;
+      if (AI_TOOL_SIGNATURES.some((s) => s.pattern.test(combined))) {
+        detectToolsInText(combined, detectedTools);
+        hasXMPAI = true;
+        findings.push({
+          category: 'AUDIO_TAG',
+          severity: 'critical',
+          label: `AI Audio Tag (${k})`,
+          key: `audio.tags.${k}`,
+          value: val,
+          facebookImpact: 'Audio ID3/XMP AI tags read by audio detection pipelines.',
+        });
+      } else {
+        hasEXIF = true;
+        findings.push({
+          category: 'AUDIO_TAG',
+          severity: 'low',
+          label: `Audio ID3/FLAC Tag (${k})`,
+          key: `audio.tags.${k}`,
+          value: val,
+          facebookImpact: 'Carries artist, album, title, or encoder metadata.',
+        });
+      }
+    }
+
+    const streams: Array<Record<string, unknown>> = probe.streams || [];
+    for (const st of streams) {
+      if (st.codec_type === 'audio') {
+        audioCodec = String(st.codec_name || '');
+        sampleRate = Number(st.sample_rate) || undefined;
+        channels = Number(st.channels) || undefined;
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  const uniqueFindings: MetadataFinding[] = [];
+  const seen = new Set<string>();
+  for (const f of findings) {
+    const sig = `${f.category}:${f.key}:${f.value}`;
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      uniqueFindings.push(f);
+    }
+  }
+
+  let riskScore = 0;
+  if (hasXMPAI) riskScore += 45;
+  if (hasEXIF && riskScore === 0) riskScore += 12;
+
+  return {
+    kind: 'audio',
+    mimeType: mimeHint || `audio/${ext.replace('.', '')}`,
+    extension: ext,
+    fileSize: stat.size,
+    checksums,
+    sha256: checksums.sha256,
+    durationSec,
+    audioCodec,
+    sampleRate,
+    channels,
+    hasC2PA: false,
+    hasIPTCAI: false,
+    hasXMPAI,
+    hasEXIF,
+    hasGPS: false,
+    hasPNGChunks: false,
+    detectedTools: Array.from(detectedTools),
+    riskScore,
+    riskLevel: computeRiskLevel(riskScore),
+    totalTagsFound: Object.keys(rawTags).length,
+    findings: uniqueFindings,
+    rawTags,
+  };
+}
+
+async function inspectDocument(filePath: string, mimeHint?: string): Promise<InspectionReport> {
+  const stat = fs.statSync(filePath);
+  const checksums = computeChecksums(filePath);
+  const ext = path.extname(filePath).toLowerCase() || '.pdf';
+
+  const findings: MetadataFinding[] = [];
+  const rawTags: Record<string, string> = {};
+  const detectedTools = new Set<string>();
+
+  let hasXMPAI = false;
+  let hasEXIF = false;
+
+  const fileBuf = fs.readFileSync(filePath);
+  const textContent = fileBuf.toString('latin1');
+
+  // Search PDF / Office XML property headers for Author, Producer, Creator, Title
+  const propMatches = textContent.match(/(?:Author|Creator|Producer|Title|Keywords|CreationDate|ModDate|generator|Application)[^>="']*?[=>"']+\s*([^<"'\r\n/()]{2,100})/gi) || [];
+
+  for (const p of propMatches.slice(0, 15)) {
+    const cleanP = truncateValue(p);
+    if (!cleanP) continue;
+    rawTags[`DocProp:${rawTags.length || Object.keys(rawTags).length}`] = cleanP;
+
+    if (AI_TOOL_SIGNATURES.some((s) => s.pattern.test(cleanP))) {
+      detectToolsInText(cleanP, detectedTools);
+      hasXMPAI = true;
+      findings.push({
+        category: 'DOC_PROPERTY',
+        severity: 'high',
+        label: 'AI Generator Document Property',
+        key: 'document.property',
+        value: cleanP,
+        facebookImpact: 'Exposes AI tool or PDF producer metadata.',
+      });
+    } else {
+      hasEXIF = true;
+      findings.push({
+        category: 'DOC_PROPERTY',
+        severity: 'low',
+        label: 'Document Author/Producer Property',
+        key: 'document.property',
+        value: cleanP,
+        facebookImpact: 'Carries author, app name, or modification timestamps.',
+      });
+    }
+  }
+
+  const uniqueFindings: MetadataFinding[] = [];
+  const seen = new Set<string>();
+  for (const f of findings) {
+    const sig = `${f.category}:${f.key}:${f.value}`;
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      uniqueFindings.push(f);
+    }
+  }
+
+  let riskScore = 0;
+  if (hasXMPAI) riskScore += 40;
+  if (hasEXIF && riskScore === 0) riskScore += 10;
+
+  return {
+    kind: 'document',
+    mimeType: mimeHint || `application/${ext.replace('.', '')}`,
+    extension: ext,
+    fileSize: stat.size,
+    checksums,
+    sha256: checksums.sha256,
+    hasC2PA: false,
+    hasIPTCAI: false,
+    hasXMPAI,
+    hasEXIF,
+    hasGPS: false,
+    hasPNGChunks: false,
+    detectedTools: Array.from(detectedTools),
+    riskScore,
+    riskLevel: computeRiskLevel(riskScore),
+    totalTagsFound: Object.keys(rawTags).length,
+    findings: uniqueFindings,
+    rawTags,
+  };
+}
+
 export async function inspectMedia(filePath: string, mimeHint?: string, originalName?: string): Promise<InspectionReport> {
   const kind = detectMediaKind(filePath, mimeHint, originalName);
-  if (kind === 'video') {
-    return inspectVideo(filePath, mimeHint);
-  }
+  if (kind === 'video') return inspectVideo(filePath, mimeHint);
+  if (kind === 'audio') return inspectAudio(filePath, mimeHint);
+  if (kind === 'document') return inspectDocument(filePath, mimeHint);
   return inspectImage(filePath, mimeHint);
 }

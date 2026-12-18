@@ -181,6 +181,7 @@ function parseCleaningOptions(body: Record<string, unknown> | undefined): Cleani
     ? (String(b.cameraExifProfile) as CleaningOptions['cameraExifProfile'])
     : 'none';
   const hashReset = b.hashReset === undefined ? mode === 'deep_facebook' : Boolean(b.hashReset);
+  const preserveTimestamps = Boolean(b.preserveTimestamps);
   const quality = Math.min(100, Math.max(70, Number(b.quality) || 93));
 
   return {
@@ -189,6 +190,7 @@ function parseCleaningOptions(body: Record<string, unknown> | undefined): Cleani
     outputFormat,
     cameraExifProfile,
     hashReset,
+    preserveTimestamps,
     quality,
   };
 }

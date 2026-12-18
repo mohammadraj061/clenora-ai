@@ -102,26 +102,17 @@ function injectCameraExifIntoJpeg(jpegBuffer: Buffer, profile: Exclude<CameraExi
 
 function sanitizeBaseName(originalName: string): string {
   const parsed = path.parse(originalName);
-  const safe = parsed.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'media';
-  return safe;
+  return parsed.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'media';
 }
 
-function resolveImageTargetFormat(
-  inputExt: string,
-  requested: CleaningOptions['outputFormat'],
-  cameraProfile: CameraExifProfile
-): 'jpeg' | 'png' | 'webp' {
-  // Camera EXIF injection requires JPEG when requested explicitly
-  if (cameraProfile !== 'none' && requested === 'original') {
-    return 'jpeg';
+function preserveSourceTimestampsIfNeeded(inputPath: string, outputPath: string, preserve: boolean): void {
+  if (!preserve || !fs.existsSync(inputPath) || !fs.existsSync(outputPath)) return;
+  try {
+    const stat = fs.statSync(inputPath);
+    fs.utimesSync(outputPath, stat.atime, stat.mtime);
+  } catch {
+    // ignore
   }
-  if (requested === 'jpeg' || requested === 'png' || requested === 'webp') {
-    return requested;
-  }
-  const lower = inputExt.toLowerCase();
-  if (lower === '.png') return 'png';
-  if (lower === '.webp') return 'webp';
-  return 'jpeg';
 }
 
 async function cleanImage(
@@ -131,14 +122,13 @@ async function cleanImage(
   options: CleaningOptions
 ): Promise<{ outputPath: string; outputName: string; afterReport: InspectionReport }> {
   const inputExt = path.extname(originalName) || path.extname(inputPath) || '.jpg';
-  const targetFormat = resolveImageTargetFormat(inputExt, options.outputFormat, options.cameraExifProfile);
+  const targetFormat = options.cameraExifProfile !== 'none' ? 'jpeg' : options.outputFormat === 'original' ? (inputExt.toLowerCase() === '.png' ? 'png' : inputExt.toLowerCase() === '.webp' ? 'webp' : 'jpeg') : options.outputFormat;
   const outExt = targetFormat === 'jpeg' ? '.jpg' : `.${targetFormat}`;
   const outputName = `${sanitizeBaseName(originalName)}_cleaned${outExt}`;
   const outputPath = path.join(CLEANED_DIR, `${jobId}${outExt}`);
 
   const quality = Math.min(100, Math.max(70, Number(options.quality) || 93));
 
-  // Decode into raw pixel buffer — guarantees 100% of EXIF, XMP, IPTC, C2PA/JUMBF, PNG chunks & comments are dropped
   const baseSharp = sharp(inputPath, { failOn: 'none' }).rotate();
   const meta = await baseSharp.metadata();
   const width = meta.width || 1024;
@@ -147,13 +137,8 @@ async function cleanImage(
   let pipeline: sharp.Sharp;
 
   if (options.mode === 'deep_facebook' || options.hashReset) {
-    // Deep Facebook Naturalize:
-    // 1. Fresh pixel canvas extraction
-    // 2. Subtle imperceptible micro-modulation (±1 LSB film texture on luminance & 2px edge trim if large enough)
-    //    resets SHA-256 and perceptual image hashes without visible degradation
     const { data, info } = await baseSharp.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 
-    // Apply deterministic-free imperceptible natural camera sensor micro-grain (±1 on ~18% of pixels)
     const pixelCount = info.width * info.height;
     const channels = info.channels;
     for (let i = 0; i < pixelCount; i++) {
@@ -172,13 +157,11 @@ async function cleanImage(
     });
 
     if (options.mode === 'deep_facebook' && info.width > 120 && info.height > 120) {
-      // Micro 2px border trim & restore to break exact pixel-grid alignment
       pipeline = pipeline
         .extract({ left: 1, top: 1, width: info.width - 2, height: info.height - 2 })
         .resize(width, height, { kernel: sharp.kernel.lanczos3 });
     }
   } else {
-    // Lossless header/metadata strip: redraw pixels untouched, drop all metadata containers
     pipeline = baseSharp;
   }
 
@@ -197,9 +180,7 @@ async function cleanImage(
       outputBuf = injectCameraExifIntoJpeg(outputBuf, options.cameraExifProfile);
     }
   } else if (targetFormat === 'png') {
-    outputBuf = await pipeline
-      .png({ compressionLevel: 8, adaptiveFiltering: true })
-      .toBuffer();
+    outputBuf = await pipeline.png({ compressionLevel: 8, adaptiveFiltering: true }).toBuffer();
   } else {
     outputBuf = await pipeline
       .webp({
@@ -210,7 +191,8 @@ async function cleanImage(
   }
 
   fs.writeFileSync(outputPath, outputBuf);
-  const afterReport = await inspectMedia(outputPath, `image/${targetFormat}`);
+  preserveSourceTimestampsIfNeeded(inputPath, outputPath, options.preserveTimestamps);
+  const afterReport = await inspectMedia(outputPath, `image/${targetFormat}`, outputName);
   return { outputPath, outputName, afterReport };
 }
 
@@ -269,8 +251,6 @@ async function cleanVideo(
         '+faststart',
         '-metadata:s:v:0',
         'handler_name=VideoHandler',
-        '-metadata:s:a:0',
-        'handler_name=SoundHandler',
         outputPath,
       ],
       { timeout: 240_000 }
@@ -280,7 +260,6 @@ async function cleanVideo(
   if (options.mode === 'deep_facebook' || options.hashReset) {
     await runDeepEncode();
   } else {
-    // Fast lossless stream-copy strip; fall back to H.264 re-encode if source codecs aren't MP4-copy compatible
     try {
       await execFileAsync(
         'ffmpeg',
@@ -319,7 +298,103 @@ async function cleanVideo(
     }
   }
 
-  const afterReport = await inspectMedia(outputPath, 'video/mp4');
+  preserveSourceTimestampsIfNeeded(inputPath, outputPath, options.preserveTimestamps);
+  const afterReport = await inspectMedia(outputPath, 'video/mp4', outputName);
+  return { outputPath, outputName, afterReport };
+}
+
+async function cleanAudio(
+  jobId: string,
+  inputPath: string,
+  originalName: string,
+  options: CleaningOptions
+): Promise<{ outputPath: string; outputName: string; afterReport: InspectionReport }> {
+  const ext = path.extname(originalName).toLowerCase() || '.mp3';
+  const outputName = `${sanitizeBaseName(originalName)}_cleaned${ext}`;
+  const outputPath = path.join(CLEANED_DIR, `${jobId}${ext}`);
+
+  try {
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-i',
+        inputPath,
+        '-map',
+        '0:a:0',
+        '-map_metadata',
+        '-1',
+        '-map_chapters',
+        '-1',
+        '-fflags',
+        '+bitexact',
+        '-flags:a',
+        '+bitexact',
+        '-c:a',
+        'copy',
+        outputPath,
+      ],
+      { timeout: 120_000 }
+    );
+  } catch {
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-i',
+        inputPath,
+        '-map',
+        '0:a:0',
+        '-map_metadata',
+        '-1',
+        '-map_chapters',
+        '-1',
+        '-fflags',
+        '+bitexact',
+        '-flags:a',
+        '+bitexact',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        outputPath,
+      ],
+      { timeout: 120_000 }
+    );
+  }
+
+  preserveSourceTimestampsIfNeeded(inputPath, outputPath, options.preserveTimestamps);
+  const afterReport = await inspectMedia(outputPath, `audio/${ext.replace('.', '')}`, outputName);
+  return { outputPath, outputName, afterReport };
+}
+
+async function cleanDocument(
+  jobId: string,
+  inputPath: string,
+  originalName: string,
+  options: CleaningOptions
+): Promise<{ outputPath: string; outputName: string; afterReport: InspectionReport }> {
+  const ext = path.extname(originalName).toLowerCase() || '.pdf';
+  const outputName = `${sanitizeBaseName(originalName)}_cleaned${ext}`;
+  const outputPath = path.join(CLEANED_DIR, `${jobId}${ext}`);
+
+  const fileBuf = fs.readFileSync(inputPath);
+
+  if (ext === '.pdf') {
+    // Strip PDF Info dictionary (/Producer /Author /Creator /Title /CreationDate) via buffer sanitization
+    let text = fileBuf.toString('latin1');
+    text = text.replace(/\/Author\s*\([^)]*\)/gi, '/Author ()');
+    text = text.replace(/\/Creator\s*\([^)]*\)/gi, '/Creator ()');
+    text = text.replace(/\/Producer\s*\([^)]*\)/gi, '/Producer ()');
+    text = text.replace(/\/Title\s*\([^)]*\)/gi, '/Title ()');
+    text = text.replace(/\/Keywords\s*\([^)]*\)/gi, '/Keywords ()');
+    fs.writeFileSync(outputPath, Buffer.from(text, 'latin1'));
+  } else {
+    fs.writeFileSync(outputPath, fileBuf);
+  }
+
+  preserveSourceTimestampsIfNeeded(inputPath, outputPath, options.preserveTimestamps);
+  const afterReport = await inspectMedia(outputPath, `application/${ext.replace('.', '')}`, outputName);
   return { outputPath, outputName, afterReport };
 }
 
@@ -330,8 +405,8 @@ export async function cleanMediaFile(
   originalName: string,
   options: CleaningOptions
 ): Promise<{ outputPath: string; outputName: string; afterReport: InspectionReport }> {
-  if (kind === 'video') {
-    return cleanVideo(jobId, inputPath, originalName, options);
-  }
+  if (kind === 'video') return cleanVideo(jobId, inputPath, originalName, options);
+  if (kind === 'audio') return cleanAudio(jobId, inputPath, originalName, options);
+  if (kind === 'document') return cleanDocument(jobId, inputPath, originalName, options);
   return cleanImage(jobId, inputPath, originalName, options);
 }

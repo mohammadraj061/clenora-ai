@@ -1,5 +1,5 @@
 export type PlanId = 'free' | 'pro';
-export type MediaKind = 'image' | 'video';
+export type MediaKind = 'image' | 'video' | 'audio' | 'document';
 export type RiskLevel = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type CleaningMode = 'lossless' | 'deep_facebook';
 export type OutputImageFormat = 'original' | 'jpeg' | 'png' | 'webp';
@@ -61,6 +61,8 @@ export interface MetadataFinding {
     | 'EXIF_AI'
     | 'PNG_CHUNK'
     | 'VIDEO_ATOM'
+    | 'AUDIO_TAG'
+    | 'DOC_PROPERTY'
     | 'PRIVACY_GPS'
     | 'DEVICE_EXIF'
     | 'CONTAINER';
@@ -71,17 +73,26 @@ export interface MetadataFinding {
   facebookImpact: string;
 }
 
+export interface ChecksumsReport {
+  sha256: string;
+  sha512: string;
+  blake2b: string;
+}
+
 export interface InspectionReport {
   kind: MediaKind;
   mimeType: string;
   extension: string;
   fileSize: number;
+  checksums: ChecksumsReport;
   sha256: string;
   width?: number;
   height?: number;
   durationSec?: number;
   videoCodec?: string;
   audioCodec?: string;
+  sampleRate?: number;
+  channels?: number;
   hasC2PA: boolean;
   hasIPTCAI: boolean;
   hasXMPAI: boolean;
@@ -102,6 +113,7 @@ export interface CleaningOptions {
   outputFormat: OutputImageFormat;
   cameraExifProfile: CameraExifProfile;
   hashReset: boolean;
+  preserveTimestamps: boolean;
   quality: number;
 }
 
