@@ -19,6 +19,8 @@ import {
   Gauge,
   BarChart2,
   Replace,
+  HelpCircle,
+  FileCheck2,
 } from 'lucide-react';
 import { apiFetch } from '../api.ts';
 
@@ -39,12 +41,22 @@ interface LinguisticMetrics {
   foundBuzzwords: string[];
 }
 
+interface LynoteSignal {
+  signalName: string;
+  weight: 'High' | 'Medium' | 'Low';
+  description: string;
+}
+
 interface AiCheckResult {
   aiScore: number;
   aiPercentage: number;
   humanPercentage: number;
-  verdict: 'AI-Generated' | 'Mixed / AI-Assisted' | 'Human-Written';
+  verdict: 'AI' | 'Mixed' | 'Human';
+  documentClass: 'ai' | 'mixed' | 'human';
+  confidence: 'High' | 'Medium' | 'Low';
   reasons: string[];
+  signals: LynoteSignal[];
+  caveats: string[];
   sentenceAnalysis: SentenceAnalysis[];
   flaggedSentences: Array<{ sentence: string; aiConfidence: number; reason: string }>;
   highlightPhrases: string[];
@@ -67,11 +79,6 @@ interface HumanizeResult {
 interface Props {
   onNotify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
 }
-
-const SAMPLE_TEXTS = {
-  en: `In conclusion, artificial intelligence is transforming the digital landscape at an unprecedented pace. Furthermore, leveraging these cutting-edge algorithms enables organizations to optimize their workflow seamlessly. It is a testament to technological innovation that machine learning models can process vast amounts of data efficiently.`,
-  bn: `পরিশেষে, কৃত্রিম বুদ্ধিমত্তা আধুনিক ডিজিটাল বিশ্বে এক অভূতপূর্ব পরিবর্তন আনয়ন করছে। অধিকন্তু, এই অত্যাধুনিক অ্যালগরিদম ব্যবহারের মাধ্যমে বিভিন্ন প্রতিষ্ঠান তাদের কাজের গতি নিরবচ্ছিন্নভাবে বৃদ্ধি করতে সক্ষম হচ্ছে। এটি প্রযুক্তির অগ্রগতির এক অনন্য নিদর্শন।`,
-};
 
 type HumanizeMode = 'standard' | 'conversational' | 'academic' | 'creative';
 
@@ -127,7 +134,7 @@ export function WritingStudio({ onNotify }: Props) {
       });
       setCheckResult(res);
       setSelectedSentence(null);
-      onNotify(`AI Detection Complete: ${res.aiScore}% AI Detected (${res.verdict})`, 'info');
+      onNotify(`Lynote Two-Level Analysis Complete: ${res.aiScore}% AI Risk (${res.verdict} Document Class)`, 'info');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'AI detection failed.', 'error');
     } finally {
@@ -207,24 +214,26 @@ export function WritingStudio({ onNotify }: Props) {
         <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
         <div className="absolute right-24 -bottom-24 w-64 h-64 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none" />
 
-        <div className="relative max-w-3xl space-y-2.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 text-[11px] font-bold">
-              <Zap className="w-3.5 h-3.5 text-amber-400" />
-                CLENORA AI Engine
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[11px] font-bold">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              0% AI Guaranteed Humanization
-            </span>
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="max-w-3xl space-y-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30 text-[11px] font-bold">
+                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                Lynote Two-Level AI Detector Architecture
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[11px] font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                0% AI Guaranteed Humanization
+              </span>
+            </div>
+            <h1 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold tracking-tight leading-tight">
+              AI Content Detector &amp; 1-Click 0% AI Free Humanizer
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Analyze text with Lynote AI Document &amp; Sentence classification models (Human, AI, Mixed),
+              then rewrite with 1 click into 100% human-written content that bypasses Turnitin, CopyLeaks, GPTZero &amp; Grammarly.
+            </p>
           </div>
-          <h1 className="text-xl sm:text-2xl lg:text-[28px] font-extrabold tracking-tight leading-tight">
-            AI Content Detector &amp; 1-Click 0% AI Free Humanizer
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Analyze text for exact AI detection percentages (Turnitin, CopyLeaks, GPTZero, Grammarly standard),
-            then rewrite with 1 click into 100% human-written content that bypasses all AI detectors.
-          </p>
         </div>
       </div>
 
@@ -341,31 +350,36 @@ export function WritingStudio({ onNotify }: Props) {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                <h3 className="text-sm font-bold text-slate-900">AI Detector Analysis</h3>
+                <h3 className="text-sm font-bold text-slate-900">Lynote Two-Level AI Detector</h3>
               </div>
               {checkResult && (
-                <span
-                  className={`text-xs font-extrabold px-3 py-1 rounded-full border ${
-                    checkResult.aiScore >= 70
-                      ? 'bg-red-50 text-red-700 border-red-200'
-                      : checkResult.aiScore >= 30
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  }`}
-                >
-                  {checkResult.verdict}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase font-mono">
+                    Conf: {checkResult.confidence}
+                  </span>
+                  <span
+                    className={`text-xs font-extrabold px-3 py-1 rounded-full border ${
+                      checkResult.verdict === 'AI'
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : checkResult.verdict === 'Mixed'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    }`}
+                  >
+                    {checkResult.verdict} Document Class
+                  </span>
+                </div>
               )}
             </div>
 
             {!checkResult ? (
               <div className="p-8 text-center text-xs text-slate-400 space-y-2">
                 <Search className="w-8 h-8 text-slate-300 mx-auto" />
-                <p>Click &quot;Check AI Content Score&quot; to inspect exact AI detection percentages.</p>
+                <p>Click &quot;Check AI Content Score&quot; to run Lynote Document &amp; Sentence Level Analysis.</p>
               </div>
             ) : (
               <div className="space-y-4">
-                {/* Grammarly-style Big Percentage Header */}
+                {/* Big Percentage Header */}
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                   <div className="flex items-baseline justify-between">
                     <div>
@@ -373,7 +387,7 @@ export function WritingStudio({ onNotify }: Props) {
                         {checkResult.aiPercentage}%
                       </div>
                       <div className="text-xs font-semibold text-slate-600 mt-0.5">
-                        of this text appears to be AI-generated
+                        of this document resembles AI-generated patterns
                       </div>
                     </div>
                     <div className="text-right">
@@ -460,11 +474,34 @@ export function WritingStudio({ onNotify }: Props) {
                   </div>
                 )}
 
-                {/* Sentence-by-Sentence Highlighted Text View */}
+                {/* Lynote Weighted Signals */}
+                {checkResult.signals && checkResult.signals.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <FileCheck2 className="w-3.5 h-3.5 text-indigo-600" />
+                      Lynote Weighted Signal Evidence:
+                    </div>
+                    <div className="space-y-1.5">
+                      {checkResult.signals.map((sig, i) => (
+                        <div key={i} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                          <div className="flex items-center justify-between font-bold text-slate-900">
+                            <span>{sig.signalName}</span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                              Weight: {sig.weight}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5">{sig.description}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Sentence-Level Classification Heatmap */}
                 {checkResult.sentenceAnalysis.length > 0 && (
                   <div className="space-y-2">
                     <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
-                      <span>Sentence Heatmap Classification:</span>
+                      <span>Sentence-Level Classifications (Human / AI / Paraphrased):</span>
                       <span className="text-[10px] text-slate-400">Click sentence for details</span>
                     </div>
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs leading-relaxed space-y-1">
@@ -495,26 +532,23 @@ export function WritingStudio({ onNotify }: Props) {
                         </div>
                         <div className="text-slate-700">{selectedSentence.reason}</div>
                         <div className="font-mono font-bold text-indigo-700">
-                          AI Likelihood: {selectedSentence.aiConfidence}%
+                          Classification: {selectedSentence.type.toUpperCase()} ({selectedSentence.aiConfidence}% AI Likelihood)
                         </div>
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Robotic AI Markers Found */}
-                {checkResult.reasons.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-bold text-slate-800">Linguistic AI Reasons:</div>
-                    <ul className="space-y-1">
-                      {checkResult.reasons.map((r, i) => (
-                        <li
-                          key={i}
-                          className="text-xs text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 flex items-start gap-1.5"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                          <span>{r}</span>
-                        </li>
+                {/* Caveats */}
+                {checkResult.caveats && checkResult.caveats.length > 0 && (
+                  <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-200 text-[11px] text-amber-900 space-y-1">
+                    <div className="font-bold flex items-center gap-1">
+                      <HelpCircle className="w-3.5 h-3.5 text-amber-600" />
+                      Responsible Review Caveats:
+                    </div>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {checkResult.caveats.map((c, i) => (
+                        <li key={i}>{c}</li>
                       ))}
                     </ul>
                   </div>

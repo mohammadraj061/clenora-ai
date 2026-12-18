@@ -462,7 +462,7 @@ export function AdminPanel({ user, onNotify }: Props) {
                 placeholder={
                   settingsForm.openrouterKeyPreview
                     ? `Current key: ${settingsForm.openrouterKeyPreview} (leave blank to keep)`
-                    : 'Paste OpenRouter Key (sk-or-v1-...)'
+                    : 'Paste OpenRouter Key'
                 }
                 className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300"
               />

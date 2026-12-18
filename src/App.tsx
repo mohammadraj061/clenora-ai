@@ -205,17 +205,6 @@ export default function App() {
 
           {/* Right Controls */}
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href="https://www.linkedin.com/in/mohammadraj061"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-900 transition cursor-pointer"
-              title="Connect with Developer Mohammad Raj on LinkedIn"
-            >
-              <Linkedin className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span>Dev: <strong className="font-extrabold text-indigo-700 hover:underline">Mohammad Raj</strong></span>
-            </a>
-
             <button
               onClick={() => setLang((l) => (l === 'en' ? 'bn' : 'en'))}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition cursor-pointer"
