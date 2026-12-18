@@ -355,7 +355,7 @@ export default function App() {
           <div className="flex items-center gap-2 font-medium text-slate-600">
             <span>Developed by</span>
             <a
-              href="https://www.linkedin.com/in/mohammadraj061"
+              href="https://www.linkedin.com/in/mohammad-raju-advance-seo-and-marketing-expert/"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:text-indigo-800 hover:underline transition"

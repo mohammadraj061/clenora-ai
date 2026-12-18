@@ -13,7 +13,7 @@ license: mit
 
 **CLENORA** is a systematic AI metadata cleaner, Facebook label remover, and 0% AI Content Detector & Humanizer web application.
 
-> **Developed by Mohammad Raj**: [LinkedIn Profile](https://www.linkedin.com/in/mohammadraj061)
+> **Developed by Mohammad Raj**: [LinkedIn Profile](https://www.linkedin.com/in/mohammad-raju-advance-seo-and-marketing-expert/)
 
 ## Core Features
 - **C2PA / JUMBF Content Credentials Stripper**: Removes signed provenance manifests from OpenAI, DALL-E 3, Adobe Firefly, Meta AI, and Google Imagen.
@@ -40,4 +40,4 @@ npm start
 
 ## Developer & Author
 - **Developer Name:** Mohammad Raj
-- **LinkedIn:** [https://www.linkedin.com/in/mohammadraj061](https://www.linkedin.com/in/mohammadraj061)
+- **LinkedIn:** [https://www.linkedin.com/in/mohammad-raju-advance-seo-and-marketing-expert/](https://www.linkedin.com/in/mohammad-raju-advance-seo-and-marketing-expert/)

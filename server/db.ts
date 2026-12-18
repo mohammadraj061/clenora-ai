@@ -11,6 +11,9 @@ export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 export const CLEANED_DIR = path.join(DATA_DIR, 'cleaned');
 
 export const SUPER_ADMIN_ID = 'usr_super_admin_01';
+export const SUPER_ADMIN_EMAIL = 'mohammadraju061@gmail.com';
+export const SUPER_ADMIN_NAME = 'Mohammad Raj (Super Admin)';
+export const SUPER_ADMIN_DEFAULT_PASS = 'Ilovemylife061';
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -103,32 +106,52 @@ export function verifyPassword(password: string, stored: string): boolean {
 }
 
 function seedAndMigrateData(): void {
-  // Normalize plans & enforce SINGLE Super Admin invariant
+  const now = new Date().toISOString();
+
+  // Normalize plans & enforce SINGLE Super Admin with user-specified credentials
   db.exec(`
     UPDATE users SET plan = 'pro' WHERE plan NOT IN ('free', 'pro');
-    UPDATE users SET role = 'superadmin' WHERE id IN ('usr_admin_owner', '${SUPER_ADMIN_ID}') OR email = 'admin@metapurge.ai';
-    UPDATE users SET role = 'user' WHERE role != 'superadmin' OR (email != 'admin@metapurge.ai' AND id NOT IN ('usr_admin_owner', '${SUPER_ADMIN_ID}'));
     UPDATE invoices SET plan = 'pro', amount_usd = CASE WHEN billing_cycle = 'yearly' THEN 59.99 ELSE 7.99 END
       WHERE plan NOT IN ('free', 'pro') OR amount_usd NOT IN (0, 7.99, 59.99);
   `);
 
-  const superAdminExists = db
-    .prepare(`SELECT id FROM users WHERE role = 'superadmin' LIMIT 1`)
-    .get() as { id: string } | undefined;
+  // Ensure Super Admin exists with exact requested credentials
+  const superAdminRow = db
+    .prepare('SELECT id FROM users WHERE email = ? OR id = ? OR role = ? LIMIT 1')
+    .get(SUPER_ADMIN_EMAIL, SUPER_ADMIN_ID, 'superadmin') as { id: string } | undefined;
 
-  if (!superAdminExists) {
-    const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO users (id, email, name, password_hash, role, plan, billing_cycle, subscription_status, created_at)
-       VALUES (?, ?, ?, ?, 'superadmin', 'pro', 'yearly', 'active', ?)`
-    ).run(
+  if (superAdminRow) {
+    db.prepare(`
+      UPDATE users 
+      SET id = ?, email = ?, name = ?, password_hash = ?, role = 'superadmin', plan = 'pro', subscription_status = 'active'
+      WHERE id = ? OR email = ? OR role = 'superadmin'
+    `).run(
       SUPER_ADMIN_ID,
-      'admin@metapurge.ai',
-      'Super Admin',
-      hashPassword('admin123'),
+      SUPER_ADMIN_EMAIL,
+      SUPER_ADMIN_NAME,
+      hashPassword(SUPER_ADMIN_DEFAULT_PASS),
+      superAdminRow.id,
+      SUPER_ADMIN_EMAIL
+    );
+  } else {
+    db.prepare(`
+      INSERT INTO users (id, email, name, password_hash, role, plan, billing_cycle, subscription_status, created_at)
+      VALUES (?, ?, ?, ?, 'superadmin', 'pro', 'yearly', 'active', ?)
+    `).run(
+      SUPER_ADMIN_ID,
+      SUPER_ADMIN_EMAIL,
+      SUPER_ADMIN_NAME,
+      hashPassword(SUPER_ADMIN_DEFAULT_PASS),
       now
     );
+  }
 
+  // Ensure no other user holds superadmin role
+  db.prepare(`UPDATE users SET role = 'user' WHERE id != ? AND role = 'superadmin'`).run(SUPER_ADMIN_ID);
+
+  // Seed demo customer accounts if empty
+  const regularCount = db.prepare(`SELECT COUNT(*) as cnt FROM users WHERE role = 'user'`).get() as { cnt: number };
+  if (regularCount.cnt === 0) {
     const demoUsers: Array<{
       id: string;
       email: string;
@@ -156,38 +179,18 @@ function seedAndMigrateData(): void {
         ).run(`inv_${crypto.randomBytes(6).toString('hex')}`, u.id, u.plan, u.cycle, u.amount, now);
       }
     }
+  }
 
-    const seedUsage = [
-      { owner: 'usr_creator_1', kind: 'image', markers: 6, bytes: 4_200_000 },
-      { owner: 'usr_creator_1', kind: 'video', markers: 4, bytes: 28_500_000 },
-      { owner: 'usr_agency_1', kind: 'image', markers: 9, bytes: 8_900_000 },
-      { owner: 'usr_agency_1', kind: 'video', markers: 5, bytes: 62_000_000 },
-    ];
-    for (const item of seedUsage) {
-      db.prepare(
-        `INSERT INTO usage_logs (id, owner_id, kind, action, markers_removed, bytes_processed, created_at)
-         VALUES (?, ?, ?, 'clean', ?, ?, ?)`
-      ).run(
-        `ulg_${crypto.randomBytes(5).toString('hex')}`,
-        item.owner,
-        item.kind,
-        item.markers,
-        item.bytes,
-        now
-      );
-    }
-
-    const defaultSettings: Record<string, string> = {
-      brandName: 'CLENORA AI',
-      stripeMode: 'test',
-      stripePublishableKey: 'pk_test_51MetaPurgeReadyForLiveDeployment',
-      autoDeleteMinutes: '30',
-      guestFreeEnabled: 'true',
-      sslCommerzReady: 'true',
-    };
-    for (const [k, v] of Object.entries(defaultSettings)) {
-      db.prepare('INSERT OR IGNORE INTO saas_settings (key, value) VALUES (?, ?)').run(k, v);
-    }
+  const defaultSettings: Record<string, string> = {
+    brandName: 'CLENORA AI',
+    stripeMode: 'test',
+    stripePublishableKey: 'pk_test_51MetaPurgeReadyForLiveDeployment',
+    autoDeleteMinutes: '30',
+    guestFreeEnabled: 'true',
+    sslCommerzReady: 'true',
+  };
+  for (const [k, v] of Object.entries(defaultSettings)) {
+    db.prepare('INSERT OR IGNORE INTO saas_settings (key, value) VALUES (?, ?)').run(k, v);
   }
 }
 
@@ -206,6 +209,6 @@ export function rowToUser(row: Record<string, unknown>): UserRecord {
     plan: normalizePlanId(row.plan),
     billingCycle: row.billing_cycle === 'yearly' ? 'yearly' : 'monthly',
     subscriptionStatus,
-    createdAt: String(row.created_at),
+    createdAt: String(row.createdAt || row.created_at || new Date().toISOString()),
   };
 }
