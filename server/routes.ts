@@ -455,7 +455,16 @@ apiRouter.post('/files/upload', upload.array('files', 100), async (req, res) => 
     }
   }
 
-  res.status(createdJobs.length > 0 ? 201 : 400).json({
+  if (createdJobs.length === 0) {
+    res.status(400).json({
+      error: errors.map((e) => `${e.file}: ${e.error}`).join(' | ') || 'Upload failed.',
+      jobs: [],
+      errors,
+    });
+    return;
+  }
+
+  res.status(201).json({
     jobs: createdJobs,
     errors,
     usage: getUsageSummary(auth.ownerId, auth.plan, Boolean(auth.user), auth.user?.role === 'superadmin'),

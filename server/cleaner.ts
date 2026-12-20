@@ -205,12 +205,7 @@ async function cleanVideo(
   const outputName = `${sanitizeBaseName(originalName)}_cleaned.mp4`;
   const outputPath = path.join(CLEANED_DIR, `${jobId}.mp4`);
 
-  const runDeepEncode = async () => {
-    const vf =
-      options.hashReset || options.mode === 'deep_facebook'
-        ? 'scale=trunc(iw/2)*2:trunc(ih/2)*2,noise=alls=1:allf=t'
-        : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
-
+  const runStreamCopy = async () => {
     await execFileAsync(
       'ffmpeg',
       [
@@ -233,69 +228,69 @@ async function cleanVideo(
         '+bitexact',
         '-flags:a',
         '+bitexact',
-        '-vf',
-        vf,
-        '-c:v',
-        'libx264',
-        '-preset',
-        'fast',
-        '-crf',
-        '20',
-        '-pix_fmt',
-        'yuv420p',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
+        '-c',
+        'copy',
         '-movflags',
         '+faststart',
         '-metadata:s:v:0',
         'handler_name=VideoHandler',
         outputPath,
       ],
-      { timeout: 240_000 }
+      { timeout: 60_000 }
     );
   };
 
-  if (options.mode === 'deep_facebook' || options.hashReset) {
-    await runDeepEncode();
-  } else {
-    try {
-      await execFileAsync(
-        'ffmpeg',
-        [
-          '-y',
-          '-i',
-          inputPath,
-          '-map',
-          '0:v:0',
-          '-map',
-          '0:a?',
-          '-sn',
-          '-dn',
-          '-map_metadata',
-          '-1',
-          '-map_chapters',
-          '-1',
-          '-fflags',
-          '+bitexact',
-          '-flags:v',
-          '+bitexact',
-          '-flags:a',
-          '+bitexact',
-          '-c',
-          'copy',
-          '-movflags',
-          '+faststart',
-          '-metadata:s:v:0',
-          'handler_name=VideoHandler',
-          outputPath,
-        ],
-        { timeout: 120_000 }
-      );
-    } catch {
-      await runDeepEncode();
-    }
+  const runFastReencode = async () => {
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-i',
+        inputPath,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a?',
+        '-sn',
+        '-dn',
+        '-map_metadata',
+        '-1',
+        '-map_chapters',
+        '-1',
+        '-fflags',
+        '+bitexact',
+        '-flags:v',
+        '+bitexact',
+        '-flags:a',
+        '+bitexact',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-tune',
+        'fastdecode',
+        '-crf',
+        '22',
+        '-threads',
+        '2',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'copy',
+        '-movflags',
+        '+faststart',
+        '-metadata:s:v:0',
+        'handler_name=VideoHandler',
+        outputPath,
+      ],
+      { timeout: 120_000 }
+    );
+  };
+
+  try {
+    await runStreamCopy();
+  } catch {
+    await runFastReencode();
   }
 
   preserveSourceTimestampsIfNeeded(inputPath, outputPath, options.preserveTimestamps);

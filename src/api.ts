@@ -54,10 +54,15 @@ export async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<
   const data = contentType.includes('application/json') ? await res.json() : await res.text();
 
   if (!res.ok) {
-    const errMsg =
-      typeof data === 'object' && data && 'error' in data
-        ? String((data as { error: unknown }).error)
-        : `Request failed (${res.status})`;
+    let errMsg = `Request failed (${res.status})`;
+    if (typeof data === 'object' && data) {
+      const obj = data as { error?: unknown; errors?: Array<{ file?: string; error?: string }> };
+      if (obj.error) {
+        errMsg = String(obj.error);
+      } else if (Array.isArray(obj.errors) && obj.errors.length > 0) {
+        errMsg = obj.errors.map((e) => (e.file ? `${e.file}: ${e.error}` : e.error)).join(' | ');
+      }
+    }
     throw new Error(errMsg);
   }
   return data as T;

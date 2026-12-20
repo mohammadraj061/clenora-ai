@@ -443,7 +443,7 @@ export function CleanerStudio({
               <p className="text-xs text-slate-500 mt-1.5">{t.dropSub}</p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-slate-500">
                 <span className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200">
-                  Max {plan.maxFileSizeMb} MB / file ({plan.name})
+                  Unlimited MB File Size ({plan.name})
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200">
                   Up to {plan.maxBatchFiles} files / batch
